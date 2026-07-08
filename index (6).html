@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Maharashtra Job Market — AI Exposure Visualizer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --border:#2a313c; --text:#e6edf3; --sub:#8b96a5;
+    --accent:#f5a623;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  header{
+    padding:18px 22px 10px; border-bottom:1px solid var(--border);
+  }
+  h1{ font-size:18px; margin:0 0 4px; font-weight:600; letter-spacing:.2px;}
+  .sub{ color:var(--sub); font-size:12.5px; line-height:1.5; max-width:760px;}
+  .controls{ display:flex; gap:8px; padding:12px 22px; flex-wrap:wrap; align-items:center; border-bottom:1px solid var(--border);}
+  .controls label{ font-size:11px; color:var(--sub); margin-right:4px;}
+  .toggle-group{ display:flex; gap:4px; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:3px;}
+  .toggle-group button{
+    background:transparent; border:none; color:var(--sub); font-size:12px; padding:6px 12px;
+    border-radius:6px; cursor:pointer; font-family:inherit;
+  }
+  .toggle-group button.active{ background:var(--accent); color:#1a1400; font-weight:600;}
+  .stat-strip{ display:flex; gap:22px; padding:10px 22px; flex-wrap:wrap; border-bottom:1px solid var(--border); font-size:12px;}
+  .stat{ color:var(--sub);}
+  .stat b{ color:var(--text); font-size:14px; display:block;}
+  #wrap{ display:flex; }
+  #chart{ flex:1; min-width:0;}
+  #detail{
+    width:300px; flex-shrink:0; border-left:1px solid var(--border); padding:18px;
+    font-size:13px; color:var(--sub); line-height:1.55; height:calc(100vh - 170px); overflow:auto;
+  }
+  #detail h2{ color:var(--text); font-size:15px; margin:0 0 6px;}
+  #detail .score{ display:inline-block; padding:2px 10px; border-radius:20px; font-weight:700; font-size:12px; margin-bottom:10px; color:#0d1117;}
+  #detail .row{ margin-bottom:10px;}
+  #detail .row span{ color:var(--text); font-weight:600;}
+  .cell{ stroke:var(--bg); stroke-width:1.5px; cursor:pointer;}
+  .cell:hover{ stroke:#fff; stroke-width:2px;}
+  .celltext{ pointer-events:none; fill:#0d1117; font-size:11px; font-weight:600;}
+  .celltext.small{ display:none;}
+  .footnote{ padding:14px 22px; color:var(--sub); font-size:11px; border-top:1px solid var(--border);}
+  ::-webkit-scrollbar{width:8px;} ::-webkit-scrollbar-thumb{background:#30363d;border-radius:4px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Maharashtra Job Market — AI Exposure Visualizer</h1>
+  <div class="sub">Modeled on Andrej Karpathy's <i>US Job Market Visualizer</i> (karpathy.ai/jobs) — same treemap interface and 0–10 AI Exposure scoring rubric, applied to ~38 occupation groups covering Maharashtra's economy. India has no BLS-equivalent state occupation registry, so employment figures here are estimates built from PLFS / Maharashtra Economic Survey sector shares, not official per-occupation counts. Tile size = estimated workers. Click a tile for the rationale.</div>
+</header>
+
+<div class="controls">
+  <label>Color by</label>
+  <div class="toggle-group" id="metricToggle">
+    <button data-metric="exposure" class="active">AI Exposure</button>
+    <button data-metric="sector">Sector</button>
+  </div>
+</div>
+
+<div class="stat-strip" id="statStrip"></div>
+
+<div id="wrap">
+  <div id="chart"></div>
+  <div id="detail"><p style="color:var(--sub)">Click any tile to see how its AI Exposure score was derived.</p></div>
+</div>
+
+<div class="footnote">Employment figures are order-of-magnitude estimates for illustration (derived from PLFS 2023–24 sector shares and Maharashtra Economic Survey 2024–25), not precise official statistics. AI Exposure scores follow Karpathy's published rubric: 0–1 minimal (physical/unpredictable), 2–3 low, 4–5 moderate, 6–7 high, 8–10 very high/maximum (routine digital work). Scores here are reasoned estimates, not LLM-generated per-occupation like the original.</div>
+
+<script>
+const data = [
+  {name:"Farmers & agricultural laborers", sector:"Agriculture", jobs:14000000, exposure:1, rationale:"Work is physical, outdoor, and highly variable by season, soil, and crop — AI has almost no ability to substitute for the labor itself, though advisory apps may help planning."},
+  {name:"Fishermen (Konkan coast)", sector:"Agriculture", jobs:300000, exposure:1, rationale:"Entirely physical, maritime work in unpredictable conditions. No meaningful AI substitution possible."},
+  {name:"Construction laborers", sector:"Construction", jobs:3500000, exposure:1, rationale:"Manual, on-site physical labor. AI has no path to automating the core task at scale."},
+  {name:"Civil engineers & architects", sector:"Construction", jobs:300000, exposure:5, rationale:"Design, drafting, and estimation are increasingly AI-assisted (generative design, BIM tools), but site supervision and client negotiation keep a human anchor."},
+  {name:"Electricians", sector:"Skilled Trades", jobs:400000, exposure:2, rationale:"Hands-on wiring and repair in unpredictable physical environments; AI may assist diagnostics but can't do the work."},
+  {name:"Plumbers", sector:"Skilled Trades", jobs:250000, exposure:1, rationale:"Physical, on-site repair work with no digital substitute."},
+  {name:"Textile & garment workers", sector:"Manufacturing", jobs:1800000, exposure:2, rationale:"Manual stitching and machine operation on the factory floor; some automation exists but is mechanical, not LLM-driven."},
+  {name:"Auto & engineering factory workers", sector:"Manufacturing", jobs:3200000, exposure:3, rationale:"Line work is largely robotic/mechanical automation territory already; LLM-style digital AI has limited additional exposure on the shop floor."},
+  {name:"Sugar factory workers", sector:"Manufacturing", jobs:400000, exposure:3, rationale:"Seasonal, physical processing work with low digital-task content."},
+  {name:"Mining & quarry workers", sector:"Manufacturing", jobs:100000, exposure:2, rationale:"Physical extraction work in unpredictable environments."},
+  {name:"Retail & shop staff", sector:"Retail & Trade", jobs:4500000, exposure:4, rationale:"Mix of physical stocking/customer interaction and digital billing/inventory; AI assists the back-office half but not the floor half."},
+  {name:"Software developers / engineers", sector:"IT & Software", jobs:1600000, exposure:9, rationale:"Core work — writing, reviewing, debugging code — is fully digital and squarely in the domain where current LLMs already show strong capability."},
+  {name:"QA / software testers", sector:"IT & Software", jobs:300000, exposure:7, rationale:"Test-case writing and routine regression testing are highly automatable; exploratory testing and judgment calls remain human for now."},
+  {name:"BPO / customer support agents", sector:"IT & Software", jobs:900000, exposure:8, rationale:"Scripted, high-volume digital conversation handling is exactly the profile of work LLM-based agents are being built to do."},
+  {name:"Telemarketers", sector:"IT & Software", jobs:150000, exposure:9, rationale:"Routine, scripted phone-based communication is nearly maximally exposed to conversational AI."},
+  {name:"Data entry / back-office clerks", sector:"IT & Software", jobs:600000, exposure:10, rationale:"Routine information transcription and processing with no physical component — the archetypal maximum-exposure job."},
+  {name:"Bank & financial services staff", sector:"BFSI", jobs:700000, exposure:6, rationale:"Processing, compliance checks, and reporting are digital and automatable; branch relationships and judgment calls on credit/risk keep humans involved."},
+  {name:"Accountants & auditors", sector:"BFSI", jobs:500000, exposure:8, rationale:"Bookkeeping, reconciliation, and standard audit checks are highly structured digital tasks well suited to AI assistance."},
+  {name:"Insurance agents", sector:"BFSI", jobs:300000, exposure:7, rationale:"Policy processing and quoting are increasingly automated; trust-building with clients on large claims still favors a human."},
+  {name:"Management consultants / analysts", sector:"BFSI", jobs:250000, exposure:9, rationale:"Deliverables are almost entirely digital — research, slides, models, memos — squarely in AI's strike zone."},
+  {name:"School teachers", sector:"Education", jobs:1200000, exposure:6, rationale:"Lesson planning and grading can be AI-assisted, but classroom management and mentorship of children keep the role largely human."},
+  {name:"Higher-education faculty", sector:"Education", jobs:150000, exposure:5, rationale:"Research and content prep are AI-assisted; teaching, advising, and original research direction remain human-anchored."},
+  {name:"Doctors", sector:"Healthcare", jobs:150000, exposure:5, rationale:"Diagnosis support and documentation are increasingly AI-assisted, but physical exams, procedures, and patient trust require a human present."},
+  {name:"Nurses", sector:"Healthcare", jobs:300000, exposure:4, rationale:"Direct patient care is physical and relational; documentation is the AI-exposed slice of the job."},
+  {name:"Lawyers", sector:"Legal", jobs:200000, exposure:6, rationale:"Contract review and legal research are increasingly AI-assisted; court advocacy and client counsel remain human."},
+  {name:"Paralegals / legal clerks", sector:"Legal", jobs:100000, exposure:8, rationale:"Document review, drafting, and research are highly structured digital tasks — one of the clearest overlap cases with current LLMs."},
+  {name:"Government administrative staff", sector:"Government", jobs:900000, exposure:7, rationale:"Much of the work is form-processing and record-keeping — digital and rule-based — though public-facing decisions add a human layer."},
+  {name:"Police personnel", sector:"Government", jobs:250000, exposure:3, rationale:"Field presence, judgment in unpredictable situations, and physical enforcement dominate the role."},
+  {name:"Drivers (auto/taxi/truck)", sector:"Transport", jobs:2000000, exposure:2, rationale:"Physical navigation in unpredictable real-world traffic; still largely outside current AI's practical reach in India."},
+  {name:"Domestic workers", sector:"Services", jobs:1500000, exposure:1, rationale:"Entirely physical, in-home labor with no digital substitute."},
+  {name:"Security guards", sector:"Services", jobs:900000, exposure:2, rationale:"Physical presence and situational judgment are the job; digital monitoring tools assist but don't replace it."},
+  {name:"Hotel & restaurant staff", sector:"Services", jobs:1500000, exposure:3, rationale:"Hospitality is fundamentally in-person service; back-office booking/billing is the smaller AI-exposed slice."},
+  {name:"Real estate agents", sector:"Services", jobs:200000, exposure:6, rationale:"Listings, matching, and paperwork are digitizable; physical showings and negotiation trust keep a human in the loop."},
+  {name:"Journalists & media staff", sector:"Media & Design", jobs:80000, exposure:7, rationale:"Drafting, research, and editing are digital tasks AI already assists with; original reporting and editorial judgment remain human."},
+  {name:"Graphic designers", sector:"Media & Design", jobs:100000, exposure:8, rationale:"Digital visual production is one of the areas where generative AI tools already do substantial first-draft work."}
+];
+
+const totalJobs = d3.sum(data, d=>d.jobs);
+const weightedExposure = d3.sum(data, d=>d.jobs*d.exposure)/totalJobs;
+const highExposure = d3.sum(data.filter(d=>d.exposure>=7), d=>d.jobs);
+
+document.getElementById('statStrip').innerHTML = `
+  <div class="stat"><b>${(totalJobs/1e6).toFixed(1)}M</b>estimated workers modeled</div>
+  <div class="stat"><b>${weightedExposure.toFixed(1)} / 10</b>weighted avg AI exposure</div>
+  <div class="stat"><b>${(highExposure/1e6).toFixed(1)}M</b>workers in high-exposure roles (7+)</div>
+  <div class="stat"><b>${data.length}</b>occupation groups</div>
+`;
+
+const sectorColor = d3.scaleOrdinal()
+  .domain([...new Set(data.map(d=>d.sector))])
+  .range(["#6ee7b7","#60a5fa","#f472b6","#fbbf24","#a78bfa","#f87171","#34d399","#38bdf8","#fb923c"]);
+
+const exposureColor = d3.scaleLinear()
+  .domain([0,3,5,7,10])
+  .range(["#2ecc71","#f1c40f","#f39c12","#e74c3c","#c0392b"]);
+
+let currentMetric = 'exposure';
+
+function colorFor(d){
+  return currentMetric === 'exposure' ? exposureColor(d.exposure) : sectorColor(d.sector);
+}
+
+const width = Math.min(window.innerWidth - 300, 1100);
+const height = window.innerHeight - 175;
+
+const svg = d3.select('#chart').append('svg')
+  .attr('width', width).attr('height', height);
+
+const root = d3.hierarchy({children:data}).sum(d=>d.jobs).sort((a,b)=>b.value-a.value);
+d3.treemap().size([width,height]).paddingInner(2)(root);
+
+function render(){
+  svg.selectAll('g').remove();
+  const nodes = svg.selectAll('g').data(root.leaves()).enter().append('g')
+    .attr('transform', d=>`translate(${d.x0},${d.y0})`);
+
+  nodes.append('rect')
+    .attr('class','cell')
+    .attr('width', d=>d.x1-d.x0)
+    .attr('height', d=>d.y1-d.y0)
+    .attr('fill', d=>colorFor(d.data))
+    .on('click', (event,d)=>showDetail(d.data));
+
+  nodes.append('text').attr('class','celltext')
+    .attr('x',6).attr('y',16)
+    .text(d=>{
+      const w=d.x1-d.x0, h=d.y1-d.y0;
+      if(w<60||h<26) return '';
+      return d.data.name.length > w/6.5 ? d.data.name.slice(0,Math.floor(w/6.5)-1)+'…' : d.data.name;
+    });
+  nodes.append('text').attr('class','celltext')
+    .attr('x',6).attr('y',32)
+    .style('opacity',0.75).style('font-weight',400)
+    .text(d=>{
+      const w=d.x1-d.x0, h=d.y1-d.y0;
+      if(w<60||h<40) return '';
+      return currentMetric==='exposure' ? `Exposure ${d.data.exposure}/10` : d.data.sector;
+    });
+}
+
+function showDetail(d){
+  const c = exposureColor(d.exposure);
+  document.getElementById('detail').innerHTML = `
+    <h2>${d.name}</h2>
+    <div class="score" style="background:${c}">AI Exposure ${d.exposure}/10</div>
+    <div class="row"><span>Sector:</span> ${d.sector}</div>
+    <div class="row"><span>Estimated workers:</span> ${d.jobs.toLocaleString('en-IN')}</div>
+    <div class="row"><span>Rationale:</span><br>${d.rationale}</div>
+  `;
+}
+
+document.getElementById('metricToggle').addEventListener('click', (e)=>{
+  if(e.target.tagName!=='BUTTON') return;
+  document.querySelectorAll('#metricToggle button').forEach(b=>b.classList.remove('active'));
+  e.target.classList.add('active');
+  currentMetric = e.target.dataset.metric;
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
